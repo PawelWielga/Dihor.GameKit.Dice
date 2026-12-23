@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed rolls that failed because a die never settled. A die propped against a wall or another die now slides flat, and a die knocked onto another face settles on that face.
+
 ## 0.1.0-preview.2 - 2026-09-19
 
 - Added configurable dice freezing with stable die IDs, fully-frozen and translation-only physics modes, optional frozen appearance overrides, and partial rerolls that preserve frozen values, transforms and the active dice scale.
