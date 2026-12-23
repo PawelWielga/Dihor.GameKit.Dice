@@ -109,7 +109,9 @@ describe("dice audio", () => {
     vi.stubGlobal("AudioContext", FakeAudioContext);
     vi.stubGlobal("fetch", fetchMock);
 
-    const engine = new DiceAudioEngine();
+    const engine = new DiceAudioEngine({
+      samples: { impact: ["/impact-1.ogg", "/impact-2.ogg", "/impact-3.ogg"] }
+    });
     let prepared = false;
     const preparationPromise = engine.prepare();
 
@@ -136,6 +138,40 @@ describe("dice audio", () => {
     engine.dispose();
     await Promise.resolve();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("decodes bundled and data: samples without a network request", async () => {
+    const decoded: Uint8Array[] = [];
+
+    class FakeAudioContext {
+      state: AudioContextState = "running";
+
+      async decodeAudioData(data: ArrayBuffer): Promise<AudioBuffer> {
+        decoded.push(new Uint8Array(data));
+        return {} as AudioBuffer;
+      }
+
+      async close(): Promise<void> {}
+    }
+
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("Blocked by connect-src 'none'.");
+    });
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("fetch", fetchMock);
+
+    await new DiceAudioEngine().prepare();
+    expect(decoded).toHaveLength(3);
+    for (const sample of decoded) {
+      expect(String.fromCharCode(...sample.subarray(0, 4))).toBe("OggS");
+    }
+
+    decoded.length = 0;
+    await new DiceAudioEngine({
+      samples: { impact: ["data:audio/ogg;base64,AAH/", "data:audio/ogg,%00A"] }
+    }).prepare();
+    expect(decoded.map((sample) => [...sample])).toEqual([[0, 1, 255], [0, 65]]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("resumes a suspended AudioContext when explicitly unlocked", async () => {

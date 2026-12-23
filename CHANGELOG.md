@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed rolls that failed because a die never settled. A die propped against a wall or another die now slides flat, and a die knocked onto another face settles on that face.
+- Fixed silent dice in consuming applications. The bundled sounds are now embedded in the package instead of being requested from `/dieThrow*.ogg`, which consumers do not serve, and `data:` samples are decoded without `fetch`, so they also work under `connect-src 'none'`. The overlay chunk grows by about 67 kB.
 
 ## 0.1.0-preview.2 - 2026-09-19
 
