@@ -1,7 +1,7 @@
 import type { Body } from "cannon-es";
-import impact1Url from "../assets/audio/kenney-casino/dieThrow1.ogg?no-inline";
-import impact2Url from "../assets/audio/kenney-casino/dieThrow2.ogg?no-inline";
-import impact3Url from "../assets/audio/kenney-casino/dieThrow3.ogg?no-inline";
+import impact1Url from "../assets/audio/kenney-casino/dieThrow1.ogg?inline";
+import impact2Url from "../assets/audio/kenney-casino/dieThrow2.ogg?inline";
+import impact3Url from "../assets/audio/kenney-casino/dieThrow3.ogg?inline";
 
 export interface DiceAudioSampleSet {
   /** Samples used for stronger impacts, such as the first hit against the table. */
@@ -27,7 +27,10 @@ export interface DiceAudioOptions {
   readonly maxVoices?: number;
   /** Random playback-rate variation from 0 to 0.2. Defaults to 0.045. */
   readonly pitchVariation?: number;
-  /** Optional custom sample URLs. Missing groups fall back to the bundled CC0 sounds. */
+  /**
+   * Optional custom sample URLs. `data:` URLs are decoded without a network request.
+   * Missing groups fall back to the bundled CC0 sounds, which are embedded the same way.
+   */
   readonly samples?: DiceAudioSampleSet;
 }
 
@@ -230,6 +233,29 @@ function nowMs(): number {
 }
 
 /**
+ * Reads a sample. `data:` URLs are decoded here because `fetch` applies the page's
+ * `connect-src` policy to them, which sandboxed hosts commonly set to `'none'`.
+ */
+async function loadSample(url: string): Promise<ArrayBuffer | undefined> {
+  const embedded = /^data:([^,]*),(.*)$/is.exec(url);
+
+  if (!embedded) {
+    const response = await fetch(url);
+    return response.ok ? response.arrayBuffer() : undefined;
+  }
+
+  const body = decodeURIComponent(embedded[2] ?? "");
+  const binary = /;base64$/i.test(embedded[1] ?? "") ? atob(body) : body;
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes.buffer;
+}
+
+/**
  * Browser-only audio companion for visible dice playback.
  *
  * It is deliberately best-effort: unavailable/blocked Web Audio or failed sample loading
@@ -387,14 +413,13 @@ export class DiceAudioEngine {
     await Promise.all(
       urls.map(async (url) => {
         try {
-          const response = await fetch(url);
+          const data = await loadSample(url);
 
-          if (!response.ok) {
+          if (!data) {
             return;
           }
 
-          const data = await response.arrayBuffer();
-          const buffer = await context.decodeAudioData(data.slice(0));
+          const buffer = await context.decodeAudioData(data);
 
           if (!this.disposed && this.context === context) {
             this.buffers.set(url, buffer);

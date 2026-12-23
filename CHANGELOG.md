@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed silent dice in consuming applications. The bundled sounds are now embedded in the package instead of being requested from `/dieThrow*.ogg`, which consumers do not serve, and `data:` samples are decoded without `fetch`, so they also work under `connect-src 'none'`. The overlay chunk grows by about 67 kB.
+
 ## 0.1.0-preview.2 - 2026-09-19
 
 - Added configurable dice freezing with stable die IDs, fully-frozen and translation-only physics modes, optional frozen appearance overrides, and partial rerolls that preserve frozen values, transforms and the active dice scale.

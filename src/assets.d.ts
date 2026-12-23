@@ -3,7 +3,7 @@ declare module "*?url" {
   export default url;
 }
 
-declare module "*?no-inline" {
+declare module "*?inline" {
   const url: string;
   export default url;
 }
