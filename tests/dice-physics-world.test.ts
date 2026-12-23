@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DicePhysicsWorld } from "../src/advanced.js";
+import {
+  DicePhysicsWorld,
+  DirectRollPlanner,
+  createSeededRandomProvider
+} from "../src/advanced.js";
 
 const stableState = {
   position: { x: 0, y: 0.5, z: 0 },
@@ -155,6 +159,76 @@ describe("DicePhysicsWorld", () => {
     expect(world.areBodiesStable([body])).toBe(true);
 
     world.dispose();
+  });
+
+  it("lays a die propped against a wall flat instead of leaving it tilted", () => {
+    const world = new DicePhysicsWorld({ arenaHalfExtent: 3 });
+    const tilt = Math.PI / 6;
+    const halfWidth = (Math.cos(tilt) + Math.sin(tilt)) / 2;
+    const body = world.addD6({
+      ...stableState,
+      position: { x: 3 - 0.125 - halfWidth, y: halfWidth, z: 0 },
+      quaternion: { x: 0, y: 0, z: Math.sin(tilt / 2), w: Math.cos(tilt / 2) }
+    });
+    const initialValue = world.getD6Value(body);
+
+    expect(world.simulateUntilStable([body]).stable).toBe(true);
+    expect(world.getD6Value(body)).toBe(initialValue);
+
+    world.dispose();
+  });
+
+  it("settles on the new face when a die is knocked over while being corrected", () => {
+    const world = new DicePhysicsWorld({ gravity: { x: 0, y: 0, z: 0 } });
+    const body = world.addD6({ ...stableState, position: { x: 0, y: 2, z: 0 } });
+    body.quaternion.setFromEuler(Math.PI / 9, 0, 0);
+    world.step();
+    const initialValue = world.getD6Value(body);
+
+    body.quaternion.setFromEuler(Math.PI / 2, 0, 0);
+    body.angularVelocity.setZero();
+    const knockedValue = world.getD6Value(body);
+
+    expect(knockedValue).not.toBe(initialValue);
+    expect(world.areBodiesStable([body])).toBe(true);
+    expect(world.simulateUntilStable([body]).stable).toBe(true);
+    expect(world.getD6Value(body)).toBe(knockedValue);
+
+    world.dispose();
+  });
+
+  it.each([
+    { name: "2d6", sides: [6, 6] as const, rolls: 100 },
+    { name: "d6, d8 and d10", sides: [6, 8, 10] as const, rolls: 50 }
+  ])("settles every seeded direct roll of $name", { timeout: 20_000 }, ({ sides, rolls }) => {
+    const planner = new DirectRollPlanner({
+      randomProvider: createSeededRandomProvider(132)
+    });
+    const arenaBoundary = [
+      { x: -6, z: -3.2 },
+      { x: 6, z: -3.2 },
+      { x: 6, z: 3.2 },
+      { x: -6, z: 3.2 }
+    ];
+    const unsettled: number[] = [];
+
+    for (let roll = 0; roll < rolls; roll += 1) {
+      const plan = planner.plan(
+        { dice: sides.map((value) => ({ sides: value })) },
+        `roll-${roll}`,
+        { throwForce: 1.5, arenaBoundary }
+      );
+      const world = new DicePhysicsWorld(plan.physics);
+      const bodies = plan.dice.map((die) => world.addDie(die.sides, die.initialState));
+
+      if (!world.simulateUntilStable(bodies, plan.stability).stable) {
+        unsettled.push(roll);
+      }
+
+      world.dispose();
+    }
+
+    expect(unsettled).toEqual([]);
   });
 
   it("never rotates tilted frozen dice while settling other bodies", () => {

@@ -1,4 +1,4 @@
-import { Body, Box, Plane, Vec3, World } from "cannon-es";
+import { Body, Box, ContactMaterial, Material, Plane, Vec3, World } from "cannon-es";
 import {
   getDiceFace,
   getDiceTopology,
@@ -48,7 +48,8 @@ export interface StabilityResult {
 interface DiceBodyState {
   readonly sides: DiceSides;
   readonly frozenPhysicsMode?: FrozenDicePhysicsMode;
-  settlingFaceValue?: number;
+  /** Consecutive steps the settling assist has been correcting this die. */
+  settlingSteps: number;
 }
 
 export const DEFAULT_DICE_PHYSICS_CONFIG: DicePhysicsConfig = {
@@ -77,6 +78,8 @@ const SETTLING_ASSIST_RESET_ANGULAR_SPEED = 1.6;
 const SETTLING_ASSIST_ALIGNMENT_COSINE = Math.cos((5 * Math.PI) / 180);
 const SETTLING_ASSIST_TORQUE = 0.45;
 const SETTLING_ASSIST_ANGULAR_DAMPING = 0.92;
+/** A die still tilted after this many assisted steps is propped up and has to slide free. */
+const SETTLING_ASSIST_SLIDE_AFTER_STEPS = 20;
 
 function requireFinite(name: string, value: number): number {
   if (!Number.isFinite(value)) {
@@ -270,6 +273,8 @@ export class DicePhysicsWorld {
   private readonly staticBodies: Body[] = [];
   private readonly arenaWallBodies: Body[] = [];
   private readonly diceBodyStates = new Map<Body, DiceBodyState>();
+  private readonly surfaceMaterial = new Material("dice-surface");
+  private readonly slidingMaterial = new Material("dice-sliding");
   private activeArenaBoundary: readonly DiceArenaBoundaryPoint[];
   private disposed = false;
 
@@ -282,6 +287,15 @@ export class DicePhysicsWorld {
     });
     this.world.defaultContactMaterial.friction = this.config.friction;
     this.world.defaultContactMaterial.restitution = this.config.restitution;
+
+    for (const other of [this.surfaceMaterial, this.slidingMaterial]) {
+      this.world.addContactMaterial(
+        new ContactMaterial(this.slidingMaterial, other, {
+          friction: 0,
+          restitution: this.config.restitution
+        })
+      );
+    }
 
     this.createFloor();
     this.createArenaWalls(this.activeArenaBoundary);
@@ -352,9 +366,12 @@ export class DicePhysicsWorld {
     body.linearDamping = this.config.linearDamping;
     body.angularDamping = this.config.angularDamping;
 
+    body.material = this.surfaceMaterial;
+
     this.world.addBody(body);
     this.diceBodyStates.set(body, {
       sides,
+      settlingSteps: 0,
       ...(frozenPhysicsMode ? { frozenPhysicsMode } : {})
     });
     return body;
@@ -473,39 +490,41 @@ export class DicePhysicsWorld {
         body.mass <= 0 ||
         body.fixedRotation
       ) {
-        state.settlingFaceValue = undefined;
         continue;
       }
 
       const linearSpeedSquared = body.velocity.lengthSquared();
       const angularSpeedSquared = body.angularVelocity.lengthSquared();
 
-      if (
-        state.settlingFaceValue !== undefined &&
-        (linearSpeedSquared > resetLinearSpeedSquared ||
-          angularSpeedSquared > resetAngularSpeedSquared)
-      ) {
-        state.settlingFaceValue = undefined;
-      }
+      // Once active, the assist tolerates the faster motion it causes itself.
+      const active = state.settlingSteps > 0;
 
       if (
-        state.settlingFaceValue === undefined &&
-        (linearSpeedSquared > maxLinearSpeedSquared ||
-          angularSpeedSquared > maxAngularSpeedSquared)
+        linearSpeedSquared > (active ? resetLinearSpeedSquared : maxLinearSpeedSquared) ||
+        angularSpeedSquared > (active ? resetAngularSpeedSquared : maxAngularSpeedSquared)
       ) {
+        this.stopSettlingAssist(body, state);
         continue;
       }
 
-      const faceValue =
-        state.settlingFaceValue ??
-        getDiceValueFromOrientation(state.sides, body.quaternion);
+      // Always follow the current result face: a die knocked onto another face must
+      // settle there instead of being pulled back to the face it showed before.
+      const faceValue = getDiceValueFromOrientation(state.sides, body.quaternion);
       const alignment = this.getFaceAlignment(state.sides, faceValue, body);
 
       if (alignment >= SETTLING_ASSIST_ALIGNMENT_COSINE) {
+        this.stopSettlingAssist(body, state);
         continue;
       }
 
-      state.settlingFaceValue = faceValue;
+      state.settlingSteps += 1;
+
+      // Friction can hold a die against a wall or another die at an angle that the
+      // small torque below cannot overcome. Let it slip so gravity lays it flat.
+      if (state.settlingSteps > SETTLING_ASSIST_SLIDE_AFTER_STEPS) {
+        body.material = this.slidingMaterial;
+      }
+
       const face = getDiceFace(state.sides, faceValue);
       const direction =
         getDiceTopology(state.sides).resultDirection === "up" ? 1 : -1;
@@ -542,6 +561,11 @@ export class DicePhysicsWorld {
     }
   }
 
+  private stopSettlingAssist(body: Body, state: DiceBodyState): void {
+    state.settlingSteps = 0;
+    body.material = this.surfaceMaterial;
+  }
+
   private isBodyFaceAligned(body: Body): boolean {
     const state = this.diceBodyStates.get(body);
 
@@ -554,9 +578,7 @@ export class DicePhysicsWorld {
       return true;
     }
 
-    const faceValue =
-      state.settlingFaceValue ??
-      getDiceValueFromOrientation(state.sides, body.quaternion);
+    const faceValue = getDiceValueFromOrientation(state.sides, body.quaternion);
     return (
       this.getFaceAlignment(state.sides, faceValue, body) >=
       SETTLING_ASSIST_ALIGNMENT_COSINE
@@ -588,7 +610,7 @@ export class DicePhysicsWorld {
   }
 
   private createFloor(): void {
-    const floor = new Body({ mass: 0 });
+    const floor = new Body({ mass: 0, material: this.surfaceMaterial });
     floor.addShape(new Plane());
     floor.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(floor);
@@ -632,7 +654,7 @@ export class DicePhysicsWorld {
   }
 
   private addStaticBox(halfExtents: Vec3, position: Vec3, yaw = 0): Body {
-    const body = new Body({ mass: 0 });
+    const body = new Body({ mass: 0, material: this.surfaceMaterial });
     body.addShape(new Box(halfExtents));
     body.position.copy(position);
     body.quaternion.setFromEuler(0, yaw, 0);
