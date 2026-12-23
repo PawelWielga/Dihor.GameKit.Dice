@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.1.0-preview.3 - 2026-12-23
+
+- Changed the default planning fallback of `BackgroundRollPlanner` from `"direct"` to `"synchronous"`, and applied it when a Worker fails after it was created, for example when a content security policy blocks it. Presimulated rolls then keep their logical result, but planning may briefly use the UI thread. Set `preSimulation: false` to avoid that.
+- Changed `DiceOverlay` to reject a presimulated roll or reroll when the planner returns a direct plan, instead of silently replacing the logical result. This affects consumers that set `fallbackStrategy: "direct"`.
+- Added a settling assist, so dice finish flat instead of stopping tilted.
 - Fixed rolls that failed because a die never settled. A die propped against a wall or another die now slides flat, and a die knocked onto another face settles on that face.
 - Fixed silent dice in consuming applications. The bundled sounds are now embedded in the package instead of being requested from `/dieThrow*.ogg`, which consumers do not serve, and `data:` samples are decoded without `fetch`, so they also work under `connect-src 'none'`. The overlay chunk grows by about 67 kB.
 

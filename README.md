@@ -57,8 +57,8 @@ Dihor.GameKit.Dice prereleases follow the `0.1.0-preview.N` convention and are p
 The current prerelease is:
 
 ```text
-@dihor/gamekit-dice 0.1.0-preview.2
-tag: v0.1.0-preview.2
+@dihor/gamekit-dice 0.1.0-preview.3
+tag: v0.1.0-preview.3
 ```
 
 The prerelease workflow validates the manifest and package version, runs the full test/build suite, verifies package contents and MIT license metadata, creates SHA-256 checksums, uploads the npm artifact and creates or updates the matching GitHub Prerelease.
