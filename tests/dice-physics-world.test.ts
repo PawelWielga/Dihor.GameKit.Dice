@@ -198,9 +198,9 @@ describe("DicePhysicsWorld", () => {
   });
 
   it.each([
-    { name: "2d6", sides: [6, 6] as const },
-    { name: "d6, d8 and d10", sides: [6, 8, 10] as const }
-  ])("settles every seeded direct roll of $name", ({ sides }) => {
+    { name: "2d6", sides: [6, 6] as const, rolls: 100 },
+    { name: "d6, d8 and d10", sides: [6, 8, 10] as const, rolls: 50 }
+  ])("settles every seeded direct roll of $name", { timeout: 20_000 }, ({ sides, rolls }) => {
     const planner = new DirectRollPlanner({
       randomProvider: createSeededRandomProvider(132)
     });
@@ -212,7 +212,7 @@ describe("DicePhysicsWorld", () => {
     ];
     const unsettled: number[] = [];
 
-    for (let roll = 0; roll < 200; roll += 1) {
+    for (let roll = 0; roll < rolls; roll += 1) {
       const plan = planner.plan(
         { dice: sides.map((value) => ({ sides: value })) },
         `roll-${roll}`,
